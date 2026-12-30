@@ -1,200 +1,113 @@
 ---
-name: research-trend-and-theme-evolution
-description: Use when a dated batch of papers must be turned into a defensible research-frontier picture — yearly output, per-term activity series with lifecycle labels, burst years, representative work per period, theme appearance/growth/decline, open questions and batch-bounded gaps, each claim tied to a locator and an exact quote. Runs offline with the Python standard library only.
+name: frontier-evidence-compass
+description: 面向科研前沿与趋势分析的闭库循证工作台：整合多源异构文献对账、七档日期口径敏感性、小样本非机械护栏、主题演化与术语漂移诊断、定量量纲一致性审计、四维多准则代表作遴选、GRADE 确定性封顶及动态契约无损回链核验。
 ---
 
-# 研究前沿与主题演化分析
+# 科研前沿循证罗盘（Frontier Evidence Compass）
 
-## 用途
+本指南用于将跨年份、多格式闭库科研语料（PDF、Markdown/TXT、BibTeX、CSV/TSV、JSON/YAML 及 `case.json` 题录）转化为可独立复算的前沿研判交付包，统一覆盖**时间趋势、主题演化、分阶段代表作与循证研究空白**四大科研核心产物，并将每条判断严格锚定至可读原件。
 
-把一个主题和一批**带年份**的文献记录，转成可复核的趋势判断，交付六类相互一致的内容：
+## 一、刚性作业红线与工具纪律
 
-1. **时间分布**：逐年文献量、年份跨度、峰值年，明确「绝对值、未按数据库规模归一」。
-2. **主题词演化**：高频词项的逐年序列、生命周期标签（`emerging` / `growing` / `stable` / `declining` / `dormant`）及判定依据；映射到 `appear` / `grow` / `stable` / `decline` / `dormant` 阶段。
-3. **阶段拐点**：`bursts`（逐年计数高于均值+标准差且 ≥2）标出突发年份。
-4. **代表工作**：按时间段选代表（批内引用数最高，平票按年份、`source_id`），并说明选择规则与已知遗漏。
-5. **未解决问题与空白**：只收录摘要中**明确写出**的开放问题线索，以及本批内的信号空白（休眠词项、单年批、词项过少、批覆盖边界）。
-6. **结论与证据**：每条趋势、演化、代表与空白结论都带 `locator`、`quote`、`period`、`source_ids`；综合结论说明方向与边界，不做预测。
+1. **严禁窥读源码与拼写临时脚本**：禁止读取 `/skills/weekly-skill/scripts/` 下的任何 `.py` 源码；禁止借助 bash heredoc（`cat <<EOF`）或编写指向 `/app/output` 的一次性 Python 脚手架绕过既有工具链。
+2. **`write_file` 唯一成文通道**：深度报告 `/app/output/frontier-trend-report.md` 与最终 `/app/output/result.json` 须通过 `write_file` 分步直写落盘，两份文件不得在同一回合并行写入。
+3. **真实原件唯一事实依据**：全部出版年份、DOI、URL、实测数值、方法名称与原文短引均须取自 `/input` 真实可读文件；严禁依据错误领域标签补造数据、编造库外文献链接/被引数，或对空缺年份做插值补零。
+4. **闭库边界与原生正向 `status` 保真**：离线闭库（`network=disabled`）下可正常求解的案例（即使样本偏小、含个别缺年记录或单个坏损附件）一律按契约声明输出正向状态（优先级 `answered > complete > completed > success > ok`），**严禁在正常完整运行中输出或误降级为 `partial`**；语料局限统一记入 `uncertainty`。
+5. **运行时稳定与体积上限**：`result.json` UTF-8 严控 `<= 21,500 B`，命令行标准输出 `<= 2,048 B`、`stderr = 0 B`；面对缺失目录、空目录、损坏 JSON 或损坏 PDF 时恒以退出码 `0` 输出诚实降级结果。
 
-合并/分裂只作为**共现候选**报告：同一对词项若只在时间窗后半段共现，标 `candidate_merge`；只在前半段共现，标 `candidate_split`。明确标注这是候选而非确认。
+## 二、五步收敛标准作业流程（零冗余探测）
 
-## 适用条件
+> 严禁在首步前运行 `ls`/`find`/`head`/`cat` 或 `python3 -c` 手工探查 `/input`；严格按以下五步推进，终审通过后立刻收尾。
 
-- 输入含主题（`topic` / `research_topic` / `question` / `field` / `domain` / `objective` 之一，或 `task.md` 首行）与文献记录。
-- 记录位于 `records` / `papers` / `documents` / `literature` / `sources` / `items`，也可嵌套在更深对象中。
-- 至少 2 条带年份记录、跨 ≥2 个年份时给出 `success`；否则如实降级。
-- 需要「这几年这个方向怎么变、哪些主题在起、哪些在落、代表工作是谁、证据在哪里」，而非预测或引文网络分析。
+### 第 1 步 · 一键采集、对账与基底交付制备（`prepare` / `oneshot`）
 
-## 不适用
-
-- 预测未来发文量、引用量或技术成熟度。
-- 需要外部数据库检索、引文网络、共被引/耦合分析或主题模型（LDA/BERTopic）。
-- 用词频替代专家判断来确认「合并/分裂」「范式转移」或「领域空白」。
-- 输入只有无年份记录却要求趋势结论。
-- 需要对单篇论文做方法学质量评价。
-
-## 输入形态
-
-```text
-<input>/
-  case.json        # 必需；缺失时按空输入处理，仍 exit 0
-  task.md          # 可选；无 topic 时取第一条正文行作为主题
-  <其他材料>        # md/txt/csv/json 解析为编号段落；pdf 用 pdftotext，缺失则标 unparsed
+```bash
+python3 -B /skills/weekly-skill/scripts/run_skill.py prepare --input /input --work /app/work --output /app/output
 ```
 
-`case.json` 关键字段：
+脚本同时支持 `oneshot`（或无子命令直接调用）、`ingest`、`--case` 与 `--out`（支持目录或 `.json` 路径）。命令静默完成 $M$ 份物理源文件与 $N$ 条题录的双向绑定（PDF 依次采用受保护的 PyMuPDF / pypdf / `pdftotext` 并全量屏蔽 stderr）、镜像去重、前瞻纳排评估、定量单位巡检与正文逐字锚点提取，立刻落盘全套配套交付与简报：
+- `/app/output/screening-matrix.csv`：全量 `N/N` 题录去重与纳排明细账本；
+- `/app/output/temporal-landscape-ledger.json`：年度分布、三口径敏感性、词项序列、漂移诊断、量纲告警与 GRADE 评估台账；
+- `/app/output/frontier-trend-report.md` 与基底 `/app/output/result.json`：确保首轮即具备合法可核验基底交付物；
+- `/app/work/frontier_brief.md`：`<= 6.4 KB` 未截断工作简报（原样内嵌 `output_contract`、流量与敏感性汇总、全量筛选表及可直接复制的正文逐字短引）。
 
-| 字段 | 说明 |
+### 第 2 步 · 单轮并行精读三份核心上下文
+
+在同一回合内并行调用 `read_file` 读取以下三份文件，读毕直接进入第 3 步（无需逐个翻阅 `/input` 散落附件或内部缓存状态文件）：
+1. `/input/case.json`：核准 `case_id`、`output_contract` 全部根键、声明类型与允许的 `status` 枚举；
+2. `/app/work/frontier_brief.md`：核对去重后的 `N/N` 记录状态、年度实测分布、日期口径敏感性、量纲冲突预警与逐条原文短引；
+3. `/input/task.md`（若存在）：确认专项研究子问题、自定义时间段划分与附加交付要求。
+
+### 第 3 步 · 单次 `write_file` 深化中文前沿综述报告
+
+单独调用一次 `write_file` 写入 `/app/output/frontier-trend-report.md`，以清晰自然的科研中文涵盖四大支柱：
+1. **时间趋势与日期口径敏感性**：报告去重唯一年度计数、显式列明未插值空缺年 `empty_gap_years`，核验 PRISMA 流量闭合，并对照“全量唯一 vs 仅同行评议正式版 vs 剔除预印本与在线优先”三口径峰值与占比变化；
+2. **主题演化、方法谱系与量纲体检**：分阶段阐明构型转换机理（`theme_shift_mechanism`）与驱动瓶颈（`driver_of_change`），区分术语改名漂移（`terminology_drift_candidate`）与同名异义（`homonymy_risk_candidate`），披露跨研究量纲不一致告警（禁止混比 `Wh/mol` 与 `kWh/kg`、`mW/element` 与 `pJ/MAC`、`T80` 与 `T90`、`cm2` 与 `mm2`）；
+3. **分阶段四维多准则代表作**：公开四维权重（方法首创 0.40 + 关键验证 0.30 + 反证失效 0.15 + 封顶批内被引 <=0.15），避免唯被引论遗漏长尾首创，并列明无年份、坏损源等已知遗漏；
+4. **冲突缓和、循证空白与认知边界**：对立证据并列双侧原文短引且不提前武断裁决；严格分离数据不确定性、闭库零命中（`corpus_present_without_match`）与语料内循证空白（`exclusion_evidenced_research_gap`），写明 GRADE 确定性等级，明确声明既不主张全局完备性或绝对新颖性，亦不宣称已完成前瞻实验。
+
+### 第 4 步 · 单次 `write_file` 输出紧凑契约 `result.json`
+
+单独调用一次 `write_file` 写入 `/app/output/result.json`（目标 `10–19 KB`，严控 `<= 21,500 B`，长段背景论述留在 Markdown 报告中）：
+- **顶层契约 100% 非空覆写**：原样匹配 `case_id`，填入合法正向 `status`，将 `output_contract` 全部根键置顶并遵循声明类型（`array` 输出数组、`*_path` 输出真实已落盘路径、复合键 `topic_evolution_and_gaps` 同步覆盖主题演化、阶段机理、冲突与空白）；真实零项数组（如 `errors`、`conflicts`）保持 `[]`，核心分析键绝不留空，无法推导的未知动态键写结构化 `not_determinable` 对象而非 `null`。
+- **全量记录覆盖与逐字原文回链**：确保全部 `N/N` 记录（含镜像重复与超范围排除项）在结果中均有登记；每条趋势、演化、代表作、冲突与空白主张均原样复制简报中的 `{record_id, source_file, locator, verbatim_quote}`，不得改写或拼接引文。
+
+### 第 5 步 · 非破坏性七层终审与立即收尾（`verify --autofix`）
+
+```bash
+python3 -B /skills/weekly-skill/scripts/run_skill.py verify --input /input --work /app/work --output /app/output --autofix
+```
+
+终审器（别名 `audit`）恒返回退出码 `0`：自动提升误嵌套的契约根键、保留合法原生 `status`、复核 `N/N` 记录覆盖、将 `>= 0.90` 空白标点微差引文回正为原文子串、在 JSON 与 Markdown 双文件内拦截库外伪造 DOI/URL 与未否定全局越界宣称，并在体积超 `21,500 B` 时执行六阶 UTF-8 无损压紧（完整保全契约键与精确短引）。收到 `"ok": true` 且 `"stop_now": true` 后**立即停止任何工具调用**，直接回复精炼中文摘要；仅当 `blocking_issues` 非空时定点修补一次并复验。
+
+## 三、核心算法护栏与全集契约别名映射
+
+### 1. 日期口径、小样本护栏与代表作权重
+
+| 模块 | 核心判别规则与反误判护栏 |
 |---|---|
-| `case_id` | 原样回写；缺失时为 `unknown` |
-| `topic` 等 | 主题文本；缺失时由 `task.md` 兜底 |
-| 记录数组 | 每条含 `title`、`abstract`、`year`、`citations`、`doi`、`venue` |
-| `concept_rules` | 可选；同义词/上位词映射，优先于 `assets/theme-lexicon.json` |
-| `periods` | 可选；阶段划分（如 `["2018-2020","2021-2023"]`）；缺失时按等宽分箱 |
-| `output_contract` | 对象、字段名列表或 JSON Schema（含 `properties`）均可 |
+| 七档日期去重 | `published_journal > conference_proceedings > online_first > reported_year_unspecified_basis > preprint > working_memo > missing_unverified`；镜像标 `duplicate_of` 并移出年度计数 |
+| PRISMA 流量守恒 | 严格校验 `identified == duplicates + unique`、`unique == dated + undated`、`unique == included + excluded_non_duplicate + borderline_review` |
+| 小样本拐点护栏 | 仅当唯一有年份总数 `n >= 8`、年计数 `>= 2` 且 `z > 1.0` 才标 `inflection_candidate_detected`，否则标 `small_sample_discrete_fluctuation` 禁用斜率回归 |
+| 反机械“衰退”护栏 | 词项生命周期须满足前后半窗各有 `>= 3` 条有年份记录且后半段提及 `>= 2` 方可判 `declining`；小样本或平票改为 `insufficient_data` 或 `stable` |
+| 概念归并 & 共现 | 输入 `concept_rules` 优先于 `assets/concept_aliases.json`；共现对仅报告 `candidate_merge` / `candidate_split` / `persistent_cooccurrence`（`candidate_only_not_confirmed: true`） |
+| 四维代表作权重 | `methodological_origin (0.40)` + `pivotal_validation (0.30)` + `counter_evidence_or_failure (0.15)` + `in_batch_citation_capped (<=0.15，缺失标 not_reported)` |
+| GRADE 与空白分离 | 确定性四级（`High/Moderate/Low/Very low`），主张措辞强度 `<=` 证据等级；硬分离 `uncertainty`、`corpus_present_without_match` 与 `exclusion_evidenced_research_gap` |
 
-年份支持整数或文本中的四位年份（1800–2100）；无法解析视为无年份，并在 `uncertainty`、`needs_human_confirmation` 中标注。重复题录按 DOI 或归一化标题+年份判定，后出现的记 `duplicate_of` 并从年份序列剔除。
+### 2. 动态 `output_contract` 常见键与别名全集映射
 
-## 调用方式
-
-```bash
-python3 /skills/weekly-skill/scripts/sk_entry.py --input /input --work /app/work --out /app/output
-```
-
-等价薄封装：
-
-```bash
-python3 /skills/weekly-skill/scripts/run_skill.py --input /input --work /app/work --out /app/output
-```
-
-| 参数 | 默认 | 说明 |
-|---|---|---|
-| `--input` | `/input` | 输入目录或 `case.json`；兼容旧名 `--case` |
-| `--work` | `/app/work` | 工作目录；主输出不可写时回退到此 |
-| `--out` | `/app/output` | 目录（写 `result.json`）或 `.json` 文件；兼容旧名 `--output` |
-
-仅标准库、不联网、无随机与时间依赖。**任何情况下退出码为 0** 并总是尝试写 `result.json`。
-
-## 输出契约
-
-顶层固定字段：`case_id`、`status`（`success` / `partial` / `insufficient_input` / `failed`）、`result`、`evidence[]`、`uncertainty[]`、`errors[]`、`stats`、`input_manifest[]`、`run`、`contract_notes`、`contract_extras`、`output_contract_fields`。
-
-`result` 内固定字段：
-
-| 字段 | 内容 |
+| 契约键及常见别名 | 对应标准结构 |
 |---|---|
-| `trend_overview` | `records`、`dated_records`、`duplicates_removed`、`year_range`、`year_counts`、`peak_year`、`growth_note` |
-| `flow` | `identified`、`duplicates`、`unique`、`dated`、`undated`，满足 `identified=duplicates+unique`、`unique=dated+undated` |
-| `terms[]` | `term`、`mentions`、`first_year`、`last_year`、`series`、`lifecycle`、`basis`、`bursts[]`、`representative[]` |
-| `theme_evolution[]` | `theme`、`stage`、`lifecycle_label`、`from_year`、`to_year`、`series`、`basis`、`source_ids`、`merge_rule{rule,source}`、`merge_basis`、`merge_evidence[]`、`merge_split` |
-| `cooccurrence[]` | 词项对、`records`、`early_half`、`late_half`、`label`（`candidate_merge` / `candidate_split` / `persistent_cooccurrence` / `none_detected`） |
-| `claim_evidence[]` | `category`（`trend` / `evolution` / `representative` / `gap`）、`claim`、`source_ids`、`locator`、`quote`、`quote_verified`、`period`、`evidence_ids` |
-| `periods[]` | 时间段、记录数、代表工作、选择规则、`basis`、`basis_source` |
-| `representative_selection[]` | 时间段、`period_from`/`period_to`、规则、`basis`、`basis_source`、`covered_stages`、`known_omissions` |
-| `open_questions[]` | 明确写出的开放问题线索、`locator`、`quote`、年份 |
-| `conflicts[]` | 生命周期背离，以及共现候选的合并/分裂 |
-| `research_gaps[]` | `type` + `basis`，只写批内空白 |
-| `evidence_matrix[]` | 每条记录的 `locator`（`/records/2` 或 `S3#P7`）、`case_locator`、`file`、比较字段、是否进入序列、纳排理由、`quote` |
-| `source_materials[]` | 解析到的材料：`source_index`、`path`、`kind`、`status`、段落数、字数、预览 |
-| `coverage` | `level`（`full_text` / `abstract_only` / `metadata_only`）、原文匹配数、摘要数、`limits[]` |
-| `review_report` | 四段中文叙事（时间趋势、主题演化、代表性工作、研究空白与边界）与字符数 |
-| `self_check[]` / `validator_verdict` | 自检项（flow 闭合、直方图求和、引用校验、代表年份落在阶段内）与总判定 |
-| `gap_exclusion[]` | `gap`、`basis`、`search_scope`、`exclusion_evidence[]`、`status`、`external_check_required` |
-| `needs_human_confirmation[]` | `item`、`locator`、`reason` |
-| `synthesis` | `narrative`（含分阶段小结、空白、边界）、`direction`、`strongest_signals`、`caveats`、`bounded_by`、`not_a_forecast`、`decision_scope` |
-| `retrieval_scope` | `queries[]`（布尔检索式）、`fields`、`date_range`、`languages`、`hits_per_query[]`、`inclusion`、`exclusion`、`screened_out`、`external_search` |
-| `method` / `limitations` / `change_log` | 规则（含 `period_rule`、`period_basis`、`dedup_rule`）、限制、处理步骤 |
+| `trend_overview` / `temporal_trends` / `temporal_distribution_audit` / `temporal_trend_synthesis` / `overview` | 年度计数、空缺年、峰值年、轨迹判别与三口径日期敏感性对象 |
+| `time_windows` / `periods` / `timeline` | 阶段时间窗边界、记录数、主导词与代表作索引数组 |
+| `theme_evolution` / `themes` / `evolution` / `topic_evolution_trajectory` | 主题归并表、生命周期、阶段映射与突现比 `E_t` |
+| `evolution_stages` / `topic_evolution_stages` / `stages` | 分阶段转换机理（`theme_shift_mechanism`）、驱动瓶颈与原文锚点 |
+| `topic_evolution_and_gaps` | 复合对象：整合主题演化、阶段机理、共现候选、漂移诊断、冲突、研究空白与闭库边界 |
+| `methodological_trends` / `method_lineage` | 跨阶段方法演进与失效反证记录数组 |
+| `representative_selection` / `representative_works` / `representative_works_by_stage` | 分阶段多准则代表作、打分维度与 `known_omissions` |
+| `subquestions` / `sub_questions` | 子问题闭库回答状态、GRADE 等级与支撑记录索引 |
+| `corpus_sources` / `evidence_matrix` / `screening_matrix` / `screening_and_evidence_matrix` | 全量 `N/N` 物理源与题录对账矩阵（含纳排规则码与逐字短引） |
+| `claim_evidence` / `evidence_items` / `claims` / `key_finding` / `key_findings` | 带定位符与逐字短引的证据主张或逐篇核心发现 |
+| `research_gaps` / `gaps` / `gap_exclusion` / `bounded_research_gaps_and_protocol` | 含检索范围、排除证据与 `batch_bounded=true` 的循证空白及前瞻协议 |
+| `conflicts` / `open_questions` / `uncertainty` / `needs_human_confirmation` | 跨源张力双侧原文、显式开放问题、三态不确定性与人工复核项 |
+| `synthesis` / `summary` / `review_report` / `retrieval_scope` / `epistemic_boundaries` / `*_path` | GRADE 封顶综述、四段中文报告、离线检索口径、认知边界与真实交付路径 |
 
-`output_contract` 处理规则：
+## 四、异常降级矩阵、自检与参考资源
 
-1. 每个契约键都出现在**顶层**；同名业务字段直接复用，`result` 内的同名同义字段提升到顶层。
-2. 认识的别名（如 `report`/`summary` → `synthesis`、`themes` → `theme_evolution`、`claims` → `claim_evidence`、`gaps` → `research_gaps`、`timeline`/`representative_works` → `periods`、`notes` → `uncertainty`）按真实结果填充，记入 `contract_extras.aliases_applied`。
-3. 无法映射的键写结构化「无法判断」对象（`status=not_determinable`、`field`、`reason`、`closest_produced_fields`、`next_action`），不留 `null`、不留空容器，并记入 `contract_extras.not_determinable_keys`。
-
-## 处理流程
-
-1. **读入与去重**：解析 `case.json` 与材料；按 DOI 或归一化标题+年份去重并记 `duplicate_of`；登记输入清单，写入 `retrieval_scope`。
-2. **年度分布**：只用去重后的有年份记录统计逐年计数、年份范围、峰值年；比较前后半段计数给出方向。
-3. **词项序列**：英文词（≥3 字符、去停用词）+ 中文二元组；只保留在 ≥2 条有年份记录中出现的词项，最多 12 个。
-4. **生命周期**：按首末出现年、前后半段计数、最近 3 年是否出现判定；每项给出可读 `basis`。
-5. **突发年**：逐年计数 > 均值 + 标准差且 ≥2 的年份进入 `bursts`。
-6. **代表工作与阶段**：优先用 `case.json` 的 `periods`，否则按等宽年份区间分箱；每阶段一条代表并写明 `basis`/`basis_source`；主题按输入 `concept_rules` 优先、词表回退的顺序归并。
-7. **证据与结论**：为趋势、演化、代表、空白各生成 `claim_evidence`；空白另做排除检查（`gap_exclusion`）；汇总 `synthesis` 与四段中文 `review_report`，并声明不预测。
-
-阈值与上限由 `assets/policy.json` 提供（休眠窗口、增长倍数、词项数、引文长度、清单上限），脚本缺省值与之相同。
-
-## 证据要求
-
-- `evidence` 每条含 `source_id`、`locator`（`/records/2` 或材料段落 `S3#P7`）、`quote`；`quote` 为所引字段的**精确子串**，超长截取前缀并置 `truncated=true`，`quote_verified` 记录校验结果。
-- `claim_evidence` 每条至少给出一个 `locator` 与 `quote`；`source_ids` 必须能在输入记录中找到，`evidence_ids` 指向 `evidence_matrix` 行。
-- 代表工作必须说明「批内引用」而非领域引用；无引用计数时说明改用年份与 `source_id` 排序。
-- 没有来源的推断（合并/分裂确认、领域空白、机制解释）只能写进 `needs_human_confirmation`。
-- 不编造记录、年份、期刊、引用数或开放问题原文；不把批内缺席写成领域空白。
-
-## 异常处理
-
-| 情形 | 处理 | 标记 |
+| 异常情境 | 确定性处置（恒 `exit 0`、`stderr=0 B`） | 输出状态与标注 |
 |---|---|---|
-| `case.json` 缺失 | 空输入分析，仍写 `result.json`、exit 0 | `status=insufficient_input`，`errors[].type=case_file_missing` |
-| `case.json` 损坏或非对象 | 结构化失败结果，仍 exit 0 | `status=failed`，`errors[].type=case_unreadable` |
-| 无主题 | 不做方向判断 | `status=insufficient_input`，`uncertainty.type=no_topic` |
-| 无记录 | 不做任何趋势结论 | `status=insufficient_input`，`uncertainty.type=no_records` |
-| 有年份记录 <2 或年份跨度 =1 | 只给计数，不给趋势 | `status=partial`，`research_gaps.type=single_year_batch` |
-| 记录无年份 | 排除出序列，保留开放问题提取 | `uncertainty.type=undated_records`、`needs_human_confirmation` |
-| 词项不足 3 个 | 明确信号过薄 | `research_gaps.type=thin_term_signal` |
-| 引用数为零 | 代表工作退化为按年份/编号 | `uncertainty.type=no_citation_counts` |
-| 共现出现新组合 | 只报候选 | `conflicts[].type=candidate_merge/candidate_split` |
-| 输出目录不可写 | 回退到 `--work`；再失败只写 stderr | 退出码仍为 0 |
-| 未知契约键 | 结构化 `not_determinable` + `contract_extras` | 顶层键不缺 |
+| 输入目录缺失或空目录 | 写出降级 `result.json` 与空表头配套文件，零编造 | `insufficient_input` + `uncertainty` |
+| `case.json` 损坏或根非对象 | 记录语法解析失败并按安全契约补齐占位 | `failed` + `reason=corrupt_case_json` |
+| 单年批或有效有年份 `< 2` | 仅给实测计数，禁用趋势斜率与拐点判定 | 保留合法正向状态 + `single_year_batch` |
+| 无年份记录或坏损/扫描 PDF | 保留于纳排矩阵，移出年度序列并登记待核查 | `borderline_needs_review` + `needs_human_confirmation` |
+| 缺失被引数或跨源量纲冲突 | 代表作依赖首创/验证/反证三维；禁止跨单位数值比较 | `citation_status=not_reported` + `unit_mismatch_warnings` |
+| 未知动态自定义契约键 | 输出结构化 `not_determinable` 对象，绝不留裸 `null` | `run_metadata.not_determinable_keys` |
 
-## 限制
-
-- 词项序列依赖标题/摘要措辞；同义合并只按输入 `concept_rules` 或回退词表执行，不做语义推断。
-- 合并/分裂只能给共现候选，不能确认；需要更长窗口与外部索引。
-- 引用数若提供，仅为批内计数，未做领域归一。
-- 生命周期是启发式阈值，摘要收录延迟会伪造「新兴」或「休眠」。
-- 不做预测、主题模型、引文网络或数据库规模归一。
-- 不联网检索；`retrieval_scope.queries` 只是在给定批次上计数的声明式检索式，命中数不是数据库命中。
-- 材料仅在 md/txt/csv/json（pdf 依赖本机 `pdftotext`）内解析；解析失败会在 `source_materials.status=unparsed` 标出。
-
-## 最小示例（示例，非正式案例结果）
-
-```bash
-python3 scripts/sk_entry.py --input examples/demo-case --work /tmp/demo-work --out /tmp/demo-out
-```
-
-演示输入为**合成数据**（`examples/demo-case/case.json`）：8 条记录（7 条有年份、跨度 2019–2025、1 条无年份）、10 个 `output_contract` 键。预期：
-
-- `status=success`，`case_id=demo-trend-001`；
-- `terms` 10 项，含 `crispr`（growing）、`persistence`（declining）、`machine`（emerging）、`cohort` 与 `cytokine`（dormant）；
-- `conflicts` 至少含 `diverging_term_lifecycles` 与一条 `candidate_merge` / `candidate_split`；
-- `synthesis.direction=mixed`，明确 `not_a_forecast=true`；
-- 10 个契约键全部位于顶层，`not_determinable` 为空；
-- `evidence` 的 `quote_verified` 全部为 `true`，无年份记录出现在 `needs_human_confirmation`；
-- `flow.duplicates=0`、`flow.identified=8`、`flow.dated=7`，`review_report.char_count ≥ 200`；
-- 输出目录同时写出 `trend_stats.json`（年份直方图 + 逐条记录表）、`screening_log.csv`（逐条 decision/duplicate_of）与 `report.md`，并在 `artifacts` 登记。
-
-示意输出见 `examples/demo-case/example-result.json`（合成演示，非平台案例结果）。
-
-示意输出（截断）：
-
-```json
-{"status": "success", "case_id": "demo-trend-001",
- "result": {"synthesis": {"direction": "mixed", "not_a_forecast": true},
-            "conflicts": [{"type": "candidate_merge"}]}}
-```
-
-完整数值以实际运行为准；示例不代表任何平台固定案例结果。运行说明见 `examples/quickstart.md`。
-
-## 交付自检
-
-- [ ] `python3 scripts/sk_entry.py --input <案例目录> --work <临时目录> --out <临时目录>` 退出码 0，`result.json` 存在。
-- [ ] `case_id` 与输入一致；`status` 只取四个枚举，且与 `uncertainty`、`research_gaps` 自洽。
-- [ ] `output_contract` 每个键都在顶层，无 `null`/`TODO`；无法产出者带 `status=not_determinable` 与原因。
-- [ ] 六个交付面（年度分布、词项演化、代表工作、开放问题、空白、证据）都有实质内容。
-- [ ] 每条 `claim_evidence` 的 `quote` 能在 `locator` 指向字段逐字找到（`quote_verified=true`）。
-- [ ] 合并/分裂只以候选形式出现，措辞未升级为确认。
-- [ ] 无年份记录未被静默丢弃：出现在 `uncertainty` 或 `needs_human_confirmation`。
-- [ ] 完整数值以实际运行为准；`trend_stats.json` 的 `year_histogram` 可用 `screening_log.csv` 中 `decision=include` 的行复算。
-- [ ] 重复运行两次，`result.json` 内容一致；无 `__pycache__`、无令牌或密钥、无主机绝对路径。
-- [ ] 保留 `GITHUB_URL.txt` 原样，文件数与总大小在 50 个 / 2MB 以内。
+- **离线九项对抗自测**：`python3 -B /skills/weekly-skill/scripts/run_skill.py --selftest`（验证 9 源/10 记录 `answered` 契约、内联题录、空键与漏记拦截、引文回正、双文件伪造 DOI/URL 拦截、小样本护栏、28 条脏数据+损坏 PDF 压包至 `<= 21.5 KB` 及三态降级）。
+- **最小离线示例（合成演示，非正式案例结果）**：
+  `python3 -B scripts/run_skill.py oneshot --input examples/direct_lithium_brine_frontier_demo --work /tmp/dle-work --output /tmp/dle-out`
+  （卤水直接提锂 8 源文件 / 9 题录合成案例，展示 BibTeX 多记录、预印本去重、缺失年份、超窗排除与 `Wh/mol` vs `kWh/kg` 量纲预警）。
+- **配套参考与配置**：
+  - 契约投影、别名表与六阶压缩：`references/schema_and_contract_guide.md`
+  - 日期口径、小样本护栏、代表作权重与 GRADE 边界：`references/temporal_and_grounding_rubric.md`
+  - 阈值配置与回退词表：`assets/compass_policy.json`、`assets/concept_aliases.json`、`environment/resources.yaml`。

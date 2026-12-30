@@ -1,0 +1,98 @@
+{
+  "lexicon_version": "compass-fallback-2.0",
+  "precedence_rule": "Input-declared concept_rules (in case.json or fenced JSON inside task.md) strictly supersede this fallback registry. Unmatched terms stay at term level.",
+  "concept_families": [
+    {
+      "canonical": "ion-sieve adsorption",
+      "aliases": [
+        "ion-sieve",
+        "ion sieve",
+        "lmo",
+        "lto",
+        "lithium manganese oxide",
+        "lithium titanium oxide",
+        "sorbent"
+      ]
+    },
+    {
+      "canonical": "electrochemical intercalation",
+      "aliases": [
+        "intercalation",
+        "lifepo4",
+        "fepo4",
+        "electrochemical extraction",
+        "redox extraction"
+      ]
+    },
+    {
+      "canonical": "membrane separation",
+      "aliases": [
+        "electrodialysis",
+        "nanofiltration",
+        "monovalent-selective",
+        "membrane fouling",
+        "ion-exchange membrane"
+      ]
+    },
+    {
+      "canonical": "gene editing",
+      "aliases": [
+        "crispr",
+        "cas9",
+        "base editing",
+        "prime editing",
+        "guide design",
+        "gene editing"
+      ]
+    },
+    {
+      "canonical": "adoptive cell therapy",
+      "aliases": [
+        "car-t",
+        "t-cell therapy",
+        "adoptive transfer",
+        "cytokine release",
+        "cell therapy"
+      ]
+    },
+    {
+      "canonical": "data-driven modeling",
+      "aliases": [
+        "machine learning",
+        "deep learning",
+        "neural network",
+        "gradient boosting",
+        "surrogate model"
+      ]
+    },
+    {
+      "canonical": "solid-state electrolyte",
+      "aliases": [
+        "argyrodite",
+        "sulfide electrolyte",
+        "halide electrolyte",
+        "oxychloride",
+        "solid electrolyte"
+      ]
+    },
+    {
+      "canonical": "photonic computing",
+      "aliases": [
+        "mzi mesh",
+        "microcomb",
+        "diffractive optics",
+        "thin-film lithium niobate",
+        "optical matrix"
+      ]
+    },
+    {
+      "canonical": "single-cell profiling",
+      "aliases": [
+        "single-cell",
+        "scrna-seq",
+        "transcriptome",
+        "spatial omics"
+      ]
+    }
+  ]
+}

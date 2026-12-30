@@ -1,0 +1,35 @@
+{
+  "case_id": "demo-dle-brine-frontier-01",
+  "research_question": "How have direct lithium extraction (DLE) architectures for salar and geothermal brines evolved from 2018 to 2025, which works anchor each phase, and what silica-fouling, dissolution, and energy-accounting gaps remain unresolved?",
+  "note": "Synthetic clean-room demonstration corpus for interface verification only; does not represent any formal evaluation case.",
+  "screening_protocol": {
+    "min_year": 2018,
+    "max_year": 2025,
+    "exclude_keywords": ["spodumene kiln"]
+  },
+  "concept_rules": {
+    "ion-sieve adsorption": ["lmo", "lto", "ion-sieve", "sorbent"],
+    "membrane electrodialysis": ["electrodialysis", "nanofiltration", "membrane"],
+    "electrochemical intercalation": ["lifepo4", "intercalation", "redox"]
+  },
+  "periods": ["2018-2020", "2021-2023", "2024-2025"],
+  "subquestions": [
+    "What is the verifiable annual and date-caliber distribution across the deduplicated brine DLE records?",
+    "How did sorbent, membrane, and redox intercalation methods evolve across 2018-2025?",
+    "Which fouling, dissolution, and energy-unit discrepancies remain unresolved within the corpus?"
+  ],
+  "output_contract": {
+    "case_id": "string",
+    "status": "enum: answered | insufficient_input | failed",
+    "temporal_distribution_audit": "object",
+    "time_windows": "array[object]",
+    "evolution_stages": "array[object]",
+    "topic_evolution_and_gaps": "object",
+    "methodological_trends": "array[object]",
+    "representative_works_by_stage": "array[object]",
+    "subquestions": "array[object]",
+    "corpus_sources": "array[object]",
+    "evidence_items": "array[object]",
+    "epistemic_boundaries": "string"
+  }
+}

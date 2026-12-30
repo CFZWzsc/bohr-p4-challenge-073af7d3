@@ -1,0 +1,78 @@
+{
+  "schema_tag": "frontier_evidence_compass_policy_v2",
+  "operating_mode": {
+    "closed_corpus_only": true,
+    "external_network": "disabled",
+    "deterministic_ordering": true,
+    "stdlib_fallback_guaranteed": true
+  },
+  "temporal_thresholds": {
+    "valid_year_min": 1800,
+    "valid_year_max": 2100,
+    "dormant_tail_years": 3,
+    "emerging_tail_years": 2,
+    "min_span_for_dormancy": 4,
+    "min_records_for_burst_inflection": 8,
+    "min_annual_count_for_burst": 2,
+    "burst_zscore_cutoff": 1.0,
+    "min_half_window_records_for_shift": 3,
+    "min_late_mentions_for_decline": 2,
+    "shift_ratio_cutoff": 1.75,
+    "emergence_laplace_alpha": 0.5
+  },
+  "representative_weights": {
+    "methodological_origin": 0.4,
+    "pivotal_validation": 0.3,
+    "counter_evidence_or_failure": 0.15,
+    "in_batch_citation_capped": 0.15
+  },
+  "grade_certainty_scale": {
+    "levels": [
+      "Very low",
+      "Low",
+      "Moderate",
+      "High"
+    ],
+    "downgrade_domains": [
+      "risk_of_bias",
+      "inconsistency",
+      "indirectness",
+      "imprecision",
+      "publication_bias"
+    ],
+    "upgrade_domains": [
+      "large_effect",
+      "dose_response",
+      "residual_confounding"
+    ]
+  },
+  "payload_budgets": {
+    "result_json_utf8_cap": 21500,
+    "brief_md_utf8_cap": 6400,
+    "stdout_utf8_cap": 2048,
+    "max_tracked_terms": 12,
+    "max_quote_chars": 210,
+    "max_claims": 36,
+    "max_manifest_entries": 200
+  },
+  "positive_status_priority": [
+    "answered",
+    "complete",
+    "completed",
+    "success",
+    "ok"
+  ],
+  "degraded_status_map": {
+    "missing_input": "insufficient_input",
+    "empty_input": "insufficient_input",
+    "corrupt_case_json": "failed",
+    "unhandled_error": "failed"
+  },
+  "epistemic_redlines": [
+    "never_fabricate_doi_url_year_citation_or_quote",
+    "never_interpolate_empty_gap_years",
+    "never_equate_closed_corpus_zero_hit_to_field_gap",
+    "never_claim_global_completeness_novelty_or_completed_prospective_experiments",
+    "never_promote_cooccurrence_candidates_to_confirmed_merge_or_split"
+  ]
+}
