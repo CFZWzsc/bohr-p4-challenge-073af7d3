@@ -1,0 +1,55 @@
+{
+  "version": "3.0.0",
+  "stopwords": [
+    "about", "above", "abstract", "across", "after", "again", "against", "all", "also",
+    "among", "analysis", "and", "another", "any", "approach", "are", "around", "author",
+    "authors", "based", "basis", "because", "been", "before", "being", "below", "between",
+    "both", "but", "can", "case", "cases", "citation", "citations", "com", "compared",
+    "comparison", "conclusion", "conclusions", "conference", "corpus", "could", "data",
+    "date", "dates", "day", "did", "does", "doi", "done", "due", "during", "each", "edu",
+    "either", "else", "entry", "entries", "etal", "even", "evidence", "file", "files",
+    "figure", "figures", "finding", "findings", "first", "for", "found", "four", "from",
+    "full", "further", "general", "given", "gov", "group", "groups", "had", "has", "have",
+    "having", "her", "here", "high", "his", "how", "however", "http", "https", "id", "ids",
+    "include", "included", "including", "index", "info", "information", "into", "issue",
+    "issues", "item", "items", "its", "journal", "journals", "key", "keyword", "keywords",
+    "known", "lack", "large", "last", "less", "level", "levels", "like", "likely", "line",
+    "list", "local", "long", "low", "made", "main", "major", "make", "many", "may", "memo",
+    "metadata", "method", "methods", "misc", "more", "most", "much", "must", "name", "near",
+    "need", "needs", "new", "next", "non", "none", "not", "note", "notes", "novel", "now",
+    "number", "observed", "off", "often", "one", "only", "onto", "org", "other", "others",
+    "our", "out", "over", "own", "page", "pages", "paper", "papers", "part", "pdf", "per",
+    "preprint", "present", "prior", "process", "pub", "publication", "published", "publisher",
+    "range", "rate", "rates", "record", "records", "ref", "reference", "references", "related",
+    "report", "reported", "reports", "research", "result", "results", "review", "row", "same",
+    "scale", "section", "see", "set", "several", "she", "should", "show", "shown", "shows",
+    "since", "single", "small", "some", "source", "sources", "status", "still", "studies",
+    "study", "sub", "such", "summary", "table", "tables", "tag", "tags", "term", "terms",
+    "test", "tests", "text", "than", "that", "the", "their", "them", "then", "there", "these",
+    "they", "this", "those", "three", "through", "thus", "time", "title", "titles", "too",
+    "total", "toward", "towards", "two", "type", "types", "under", "unit", "units", "until",
+    "upon", "url", "urls", "use", "used", "using", "value", "values", "venue", "ver", "version",
+    "versus", "very", "via", "volume", "volumes", "was", "way", "well", "were", "what", "when",
+    "where", "whether", "which", "while", "who", "whom", "whose", "why", "will", "with",
+    "within", "without", "work", "works", "would", "www", "year", "years", "yet", "your"
+  ],
+  "default_aliases": {
+    "machine-learning": ["machine learning", "ml", "deep learning", "neural network"],
+    "crispr-screening": ["crispr", "cas9", "guide rna", "sgrna", "perturbation screen"],
+    "cell-persistence": ["persistence", "durability", "exhaustion", "memory t cell"],
+    "solid-electrolyte": ["sulfide electrolyte", "halide electrolyte", "solid-state", "sse"],
+    "ion-sieve-sorbent": ["lmo", "lto", "ion-sieve", "adsorption sorbent"],
+    "membrane-separation": ["electrodialysis", "nanofiltration", "membrane"],
+    "redox-intercalation": ["intercalation", "lifepo4", "electrochemical extraction"]
+  },
+  "gap_markers": [
+    "remains unclear", "unresolved", "future research", "open question",
+    "not yet established", "limited evidence", "lack of", "inconclusive",
+    "bottleneck", "fouling", "dissolution", "failure mode", "scaling barrier",
+    "conflicting", "contradict", "discrepanc", "untested", "missing benchmark"
+  ],
+  "conflict_markers": [
+    "however", "contrary", "in contrast", "disagree", "conflict", "versus",
+    "failed to replicate", "inconsistent", "outperform", "degrad"
+  ]
+}

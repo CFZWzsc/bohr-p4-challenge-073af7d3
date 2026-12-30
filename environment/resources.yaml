@@ -1,7 +1,7 @@
 skill:
-  name: frontier-evidence-compass
-  version: "2.0.0"
-  mode: offline_closed_corpus
+  name: chrono-frontier-lens
+  version: "3.0.0"
+  mode: offline_deterministic_4turn
   entrypoint: scripts/run_skill.py
 
 runtime:
@@ -9,38 +9,36 @@ runtime:
   network: disabled
   write_bytecode: false
   deterministic: true
-  max_result_json_utf8_bytes: 21500
-  max_stdout_bytes: 2048
+  max_result_json_utf8_bytes: 18500
+  max_brief_utf8_bytes: 4500
+  max_overlay_utf8_bytes: 2500
 
 packages:
   stdlib_required:
     - argparse
     - collections
-    - contextlib
     - csv
     - dataclasses
     - difflib
-    - enum
     - hashlib
-    - io
     - json
     - math
     - pathlib
     - re
     - shutil
     - statistics
-    - subprocess
     - tempfile
     - unicodedata
   optional_guarded:
-    - fitz
     - pypdf
-    - yaml
+    - fitz
 
 io_bindings:
   input_root: /input
   work_root: /app/work
   output_root: /app/output
+  brief_path: /app/work/brief.md
+  overlay_path: /app/work/agent_overlay.json
   deliverables:
     - result.json
     - frontier-trend-report.md

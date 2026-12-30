@@ -1,0 +1,33 @@
+{
+  "version": "3.0.0",
+  "mode": "offline_closed_corpus",
+  "kleinberg_burst": {
+    "scale_factor": 2.0,
+    "transition_cost": 1.0,
+    "min_years": 2
+  },
+  "lifecycle": {
+    "expansion_ratio": 1.8,
+    "contraction_ratio": 1.8,
+    "dormant_tail_years": 3,
+    "recent_window_years": 2
+  },
+  "deduplication": {
+    "title_similarity_threshold": 0.88,
+    "prefer_caliber_order": [
+      "published",
+      "online",
+      "preprint",
+      "undated"
+    ]
+  },
+  "limits": {
+    "max_result_json_bytes": 18500,
+    "max_brief_bytes": 4500,
+    "max_overlay_bytes": 2500,
+    "max_quote_chars": 220,
+    "max_tracked_concepts": 12,
+    "max_claims": 28,
+    "max_manifest_files": 200
+  }
+}
