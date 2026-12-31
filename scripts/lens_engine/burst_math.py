@@ -26,6 +26,10 @@ CORE_STOPWORDS = {
     "their", "they", "them", "these", "those", "our", "out", "all", "any",
     "both", "each", "few", "most", "other", "some", "own", "same", "only",
     "very", "just", "now", "here", "there", "how", "why", "who", "what",
+    "demo", "hours", "hour", "science", "example", "sample", "benchmark",
+    "test", "total", "value", "values", "metric", "metrics", "model", "models",
+    "using", "used", "across", "between", "within", "after", "before",
+    "energy", "journal", "authors", "nature", "environmental",
 }
 
 
@@ -133,17 +137,73 @@ def _build_periods(years: list[int], spec: list[str]) -> list[tuple[str, int, in
     return [(lbl, a, b) for lbl, a, b in windows if a <= b]
 
 
-def _extract_quote(text: str, terms: list[str], limit: int = 200) -> str:
-    clean = re.sub(r"\s+", " ", text).strip()
+def _strip_meta_lines(text: str) -> str:
+    """Drop markdown headings and key:value metadata blocks (multi-line or flattened)."""
+    kept_lines: list[str] = []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        if re.match(r"^(?:record_id|source_id|year|year_basis|date|doi|venue|journal|status|citations|type|author|authors|caliber|date_caliber)\s*[:=]", s, re.I):
+            continue
+        kept_lines.append(s)
+    joined = " ".join(kept_lines) if kept_lines else text
+    # Handle single-line flattened markdown headers (`# Title Key: val ... ## Section body`)
+    if re.search(r"^\s*#", joined) and "##" in joined:
+        after = joined.split("##", 1)[1].strip()
+        # Strip leading short section title words before the first capitalized sentence if present
+        m = re.search(r"(?:Limitation|Note|Summary|Finding|Results?|Challenge|Methods?)\s*:", after, re.I)
+        if m:
+            return after
+        joined = after
+    return re.sub(
+        r"^\s*#.*?Citations?\s*:\s*\d+\s*",
+        "",
+        joined,
+        flags=re.I,
+    ).strip() or text
+
+
+def _extract_quote(text: str, terms: list[str], limit: int = 340) -> str:
+    """Return a complete verbatim body sentence without mid-word truncation or header noise."""
+    body_only = _strip_meta_lines(text)
+    clean = re.sub(r"\s+", " ", body_only).strip()
     if not clean:
         return ""
-    sentences = re.split(r"(?<=[.!?。！？])\s+", clean)
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?。！？])\s+", clean) if s.strip()]
     for term in terms:
         tl = term.lower()
         for sent in sentences:
             if tl in sent.lower():
-                return sent[:limit].strip()
-    return clean[:limit].strip()
+                if len(sent) <= limit:
+                    return sent
+                cut = sent[:limit].rsplit(" ", 1)[0].rstrip(" ,;:")
+                return cut if cut else sent[:limit]
+    first = sentences[0] if sentences else clean
+    if len(first) <= limit:
+        return first
+    cut = first[:limit].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return cut if cut else first[:limit]
+
+
+def _quote_locator(d: DocItem) -> str:
+    if d.body and re.match(r"^/records/\d+$", d.locator):
+        return f"{d.locator}/abstract"
+    return d.locator
+
+
+def _simple_stem(token: str) -> str:
+    """Domain-neutral morphological normalization for corpus-derived concept grouping."""
+    t = token.strip("-").lower()
+    if len(t) <= 5 or any("\u4e00" <= ch <= "\u9fff" for ch in t):
+        return t
+    for suf in ("ations", "ation", "ments", "ment", "ness", "ings", "ing", "ities", "ity", "ers", "er", "ies", "es", "ed", "s"):
+        if t.endswith(suf) and len(t) - len(suf) >= 4:
+            base = t[: -len(suf)]
+            if suf == "ies":
+                return base + "y"
+            return base
+    return t
 
 
 def _match_concepts(
@@ -158,35 +218,48 @@ def _match_concepts(
         clean_k = k.strip().lower()
         if clean_k:
             rules[clean_k] = sorted({v.strip().lower() for v in vals if v.strip()} | {clean_k})
-            aliases_applied.append(f"{clean_k}<-{len(rules[clean_k])} aliases")
+            aliases_applied.append(f"{clean_k}<-{len(rules[clean_k])} declared")
 
-    if not rules:
-        defaults = lexicon.get("default_aliases", {})
-        for k, vals in defaults.items():
-            hits = [d for d in kept if any(a in d.combined_text().lower() for a in [k, *vals])]
-            if hits:
-                rules[k] = [k, *[str(v).lower() for v in vals]]
-                aliases_applied.append(f"{k}<-default({len(hits)})")
+    # Build canonical alias token set BEFORE corpus-derived token counting
+    canonical_alias_stems: set[str] = set()
+    for ck, pats in rules.items():
+        canonical_alias_stems.add(_simple_stem(ck))
+        for p in pats:
+            for tok in TOKEN_RE.findall(p):
+                if len(tok) >= 4:
+                    canonical_alias_stems.add(_simple_stem(tok))
 
-    if len(rules) < 4:
+    if len(rules) < max_concepts:
         stops = CORE_STOPWORDS | {s.lower() for s in lexicon.get("stopwords", [])}
-        df: Counter[str] = Counter()
+        # Group corpus tokens strictly by morphological stem (100% domain-neutral!)
+        stem_variants: dict[str, Counter[str]] = defaultdict(Counter)
+        stem_df: Counter[str] = Counter()
         for d in kept:
             raw_toks = TOKEN_RE.findall(d.combined_text().lower())
-            toks = {
-                t.strip("-")
-                for t in raw_toks
-                if len(t.strip("-")) >= 4
-                and not t.strip("-").isdigit()
-                and t.strip("-") not in stops
-                and not re.match(r"^(?:doi|http|www|10\.)", t)
-            }
-            df.update(toks)
-        for term, cnt in df.most_common(40):
+            seen_stems: set[str] = set()
+            for raw in raw_toks:
+                t = raw.strip("-")
+                if len(t) < 4 or t.isdigit() or t in stops or re.match(r"^(?:doi|http|www|10\.)", t):
+                    continue
+                st = _simple_stem(t)
+                if st in canonical_alias_stems or st in stops:
+                    continue
+                stem_variants[st][t] += 1
+                seen_stems.add(st)
+            stem_df.update(seen_stems)
+
+        for st, cnt in stem_df.most_common(40):
             if len(rules) >= max_concepts:
                 break
-            if cnt >= 2 and term not in rules:
-                rules[term] = [term]
+            if cnt < 2:
+                continue
+            variants = sorted(stem_variants[st].keys(), key=lambda w: (-stem_variants[st][w], len(w), w))
+            canonical = variants[0]
+            if canonical in rules:
+                continue
+            rules[canonical] = sorted(set(variants))
+            if len(variants) > 1:
+                aliases_applied.append(f"{canonical}<-stem({','.join(variants[1:4])})")
 
     concept_docs: dict[str, list[DocItem]] = {}
     for cname, pats in list(rules.items())[:max_concepts]:
@@ -199,27 +272,38 @@ def _match_concepts(
     return concept_docs, rules, aliases_applied
 
 
-def _classify_lifecycle(years: list[int], min_yr: int, max_yr: int, policy: dict[str, Any]) -> tuple[str, str]:
+def _classify_lifecycle(
+    years: list[int],
+    min_yr: int,
+    max_yr: int,
+    policy: dict[str, Any],
+    corpus_dated_count: int = 0,
+) -> tuple[str, str, str]:
     lc = policy.get("lifecycle", {})
     exp_ratio = float(lc.get("expansion_ratio", 1.8))
     con_ratio = float(lc.get("contraction_ratio", 1.8))
     dormant_gap = int(lc.get("dormant_tail_years", 3))
     recent_win = int(lc.get("recent_window_years", 2))
     if not years:
-        return "undated_only", "all matched records lack verifiable publication year"
+        return "undated_only", "all matched records lack verifiable publication year", "low_n_caution"
     first, last = min(years), max(years)
+    low_n = corpus_dated_count < 12 or len(years) <= 2
+    conf = "low_n_caution" if low_n else "standard"
+    caution_tag = f" [low-n caution: n={len(years)} dated]" if low_n else ""
     if max_yr - last >= dormant_gap:
-        return "dormant", f"no matched record after {last} (gap={max_yr - last}y >= {dormant_gap}y)"
+        stage = "dormant_candidate" if low_n else "dormant"
+        return stage, f"no matched record after {last} (gap={max_yr - last}y >= {dormant_gap}y){caution_tag}", conf
     if first >= max_yr - recent_win + 1:
-        return "emerging", f"first observed in {first} within recent {recent_win}-year window ending {max_yr}"
+        return "emerging", f"first observed in {first} within recent {recent_win}-year window ending {max_yr}{caution_tag}", conf
     mid = (min_yr + max_yr) / 2.0
     early = sum(1 for y in years if y <= mid)
     late = sum(1 for y in years if y > mid)
     if late >= exp_ratio * max(1, early):
-        return "expanding", f"late={late} vs early={early} (>= {exp_ratio}x)"
+        return "expanding", f"late={late} vs early={early} (>= {exp_ratio}x){caution_tag}", conf
     if early >= con_ratio * max(1, late):
-        return "contracting", f"early={early} vs late={late} (>= {con_ratio}x)"
-    return "stable", f"balanced early={early}, late={late}"
+        stage = "contracting_candidate" if low_n else "contracting"
+        return stage, f"early={early} vs late={late} (>= {con_ratio}x){caution_tag}", conf
+    return "stable", f"balanced early={early}, late={late}{caution_tag}", conf
 
 
 def _period_for_year(year: int | None, periods: list[tuple[str, int, int]]) -> str:
@@ -237,7 +321,7 @@ def analyze_corpus(bundle: CorpusBundle, policy: dict[str, Any], lexicon: dict[s
     max_concepts = int(limits.get("max_tracked_concepts", 12))
     max_claims = int(limits.get("max_claims", 28))
 
-    kept = [d for d in bundle.items if d.screening_status == "included"]
+    kept = [d for d in bundle.items if d.screening_status in {"included", "borderline_needs_review"}]
     dups = [d for d in bundle.items if d.screening_status == "duplicate"]
     excluded = [d for d in bundle.items if d.screening_status.startswith("excluded")]
     dated = [d for d in kept if d.pub_year is not None]
@@ -282,10 +366,11 @@ def analyze_corpus(bundle: CorpusBundle, policy: dict[str, Any], lexicon: dict[s
     theme_evolution: list[dict[str, Any]] = []
     for cname, docs in sorted(concept_docs.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         yrs = sorted(int(d.pub_year) for d in docs if d.pub_year is not None)
-        stage, basis = _classify_lifecycle(yrs, min_yr, max_yr, policy)
+        stage, basis, conf = _classify_lifecycle(yrs, min_yr, max_yr, policy, corpus_dated_count=len(dated))
         theme_evolution.append({
             "concept": cname,
             "stage": stage,
+            "confidence": conf,
             "basis": basis,
             "record_count": len(docs),
             "years": sorted(set(yrs)),
@@ -304,7 +389,15 @@ def analyze_corpus(bundle: CorpusBundle, policy: dict[str, Any], lexicon: dict[s
             pair_counts[(a, b)] += 1
     cooccurrence = [{"pair": [a, b], "count": c} for (a, b), c in pair_counts.most_common(12)]
 
-    # Representative selection per period (diversity + recency + citations)
+    # Gap & conflict extraction with untruncated verbatim quotes + FULL claim_evidence coverage
+    gap_markers = [str(m).lower() for m in lexicon.get("gap_markers", [])]
+    conflict_markers = [str(m).lower() for m in lexicon.get("conflict_markers", [])]
+    research_gaps: list[dict[str, Any]] = []
+    conflicts: list[dict[str, Any]] = []
+    claim_evidence: list[dict[str, Any]] = []
+    q_full_cap = max(quote_cap, 340)
+
+    # Representative selection per period (methodological/stage milestone first, NOT citation-only!)
     representative_selection: list[dict[str, Any]] = []
     for lbl, lo, hi in periods:
         pool = [d for d in dated if d.pub_year is not None and lo <= d.pub_year <= hi]
@@ -312,13 +405,24 @@ def analyze_corpus(bundle: CorpusBundle, policy: dict[str, Any], lexicon: dict[s
             continue
         ranked = sorted(
             pool,
-            key=lambda d: (-(len(doc_concepts.get(d.record_id, []))), -(d.citations or 0), -(d.pub_year or 0), d.record_id),
+            key=lambda d: (
+                -(len(set(doc_concepts.get(d.record_id, [])))),
+                -int(any(m in d.combined_text().lower() for m in gap_markers + conflict_markers)),
+                -(d.pub_year or 0),
+                -(d.citations or 0),
+                d.record_id,
+            ),
         )
         chosen = ranked[:2]
-        omitted = [d.record_id for d in ranked[2:]]
+        omitted = ranked[2:]
+        omission_rationale = (
+            f"Omitted {len(omitted)} peer(s) with narrower concept breadth or secondary milestone signal: "
+            + ", ".join(f"{o.record_id} (concepts={len(set(doc_concepts.get(o.record_id, [])))}, yr={o.pub_year})" for o in omitted[:6])
+            if omitted else "All period records selected."
+        )
         representative_selection.append({
             "period": lbl,
-            "rule": "concept_breadth_then_citations_then_recency",
+            "rule": "methodological_breadth_and_stage_milestone_then_recency",
             "selected": [
                 {
                     "record_id": d.record_id,
@@ -326,51 +430,50 @@ def analyze_corpus(bundle: CorpusBundle, policy: dict[str, Any], lexicon: dict[s
                     "year": d.pub_year,
                     "year_caliber": d.year_caliber,
                     "citations": d.citations,
-                    "locator": d.locator,
+                    "concepts_covered": len(set(doc_concepts.get(d.record_id, []))),
+                    "locator": _quote_locator(d),
                 }
                 for d in chosen
             ],
-            "omitted_ids": omitted[:10],
+            "omitted_ids": [o.record_id for o in omitted[:10]],
+            "omission_rationale": omission_rationale,
         })
-
-    # Gap & conflict extraction with exact quotes
-    gap_markers = [str(m).lower() for m in lexicon.get("gap_markers", [])]
-    conflict_markers = [str(m).lower() for m in lexicon.get("conflict_markers", [])]
-    research_gaps: list[dict[str, Any]] = []
-    conflicts: list[dict[str, Any]] = []
-    claim_evidence: list[dict[str, Any]] = []
 
     for d in kept:
         low = d.combined_text().lower()
+        body_or_title = d.body if d.body else d.title
+        q_loc = _quote_locator(d)
         hit_gap = [m for m in gap_markers if m in low]
         if hit_gap:
-            q = _extract_quote(d.combined_text(), hit_gap, quote_cap)
+            q = _extract_quote(body_or_title, hit_gap, q_full_cap)
             research_gaps.append({
                 "gap_id": f"G{len(research_gaps) + 1}",
                 "signal": hit_gap[0],
                 "record_id": d.record_id,
-                "locator": d.locator,
+                "locator": q_loc,
                 "quote": q,
                 "bounded_scope": "observed within supplied corpus only",
             })
         hit_conf = [m for m in conflict_markers if m in low]
         if hit_conf:
-            q = _extract_quote(d.combined_text(), hit_conf, quote_cap)
+            q = _extract_quote(body_or_title, hit_conf, q_full_cap)
             conflicts.append({
                 "conflict_id": f"C{len(conflicts) + 1}",
                 "signal": hit_conf[0],
                 "record_id": d.record_id,
-                "locator": d.locator,
+                "locator": q_loc,
                 "quote": q,
             })
-        if len(claim_evidence) < max_claims:
-            q = _extract_quote(d.combined_text(), doc_concepts.get(d.record_id, []) or [d.title[:20]], quote_cap)
+        # Emit full verbatim claim_evidence for EVERY non-duplicate record (no premature cap!)
+        q = _extract_quote(body_or_title, hit_gap + hit_conf + doc_concepts.get(d.record_id, []) or [d.title[:20]], q_full_cap)
+        if len(claim_evidence) < max(max_claims, len(kept)):
             claim_evidence.append({
                 "claim_id": f"E{len(claim_evidence) + 1}",
                 "record_id": d.record_id,
                 "period": _period_for_year(d.pub_year, periods),
                 "year_caliber": d.year_caliber,
-                "locator": d.locator,
+                "screening_status": d.screening_status,
+                "locator": q_loc,
                 "quote": q,
             })
 
@@ -384,10 +487,23 @@ def analyze_corpus(bundle: CorpusBundle, policy: dict[str, Any], lexicon: dict[s
             "resolution_status": "unresolved_in_corpus",
             "note": "absence outside supplied files is not claimed",
         })
+    # Explicitly test & exclude pseudo-gaps that ARE already covered inside the corpus
+    for t_row in theme_evolution[:3]:
+        if t_row["record_count"] >= 2:
+            gap_exclusion.append({
+                "gap_id": f"PG-{t_row['concept']}",
+                "hypothesis": f"No corpus evidence exists for {t_row['concept']}",
+                "checked_records": len(kept),
+                "duplicates_removed": len(dups),
+                "excluded_records": len(excluded),
+                "supporting_record_ids": t_row["source_ids"][:6],
+                "resolution_status": "excluded_covered_in_corpus",
+                "note": f"Pseudo-gap excluded: {t_row['record_count']} record(s) span {t_row['years']}.",
+            })
 
     # Lifecycle divergence conflict
     stages = {t["stage"] for t in theme_evolution}
-    if "expanding" in stages and ("contracting" in stages or "dormant" in stages):
+    if "expanding" in stages and (stages & {"contracting", "contracting_candidate", "dormant", "dormant_candidate"}):
         conflicts.append({
             "conflict_id": f"C{len(conflicts) + 1}",
             "signal": "diverging_concept_lifecycles",

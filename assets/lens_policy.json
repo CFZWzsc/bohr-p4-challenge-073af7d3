@@ -1,5 +1,5 @@
 {
-  "version": "3.0.0",
+  "version": "4.0.0",
   "mode": "offline_closed_corpus",
   "kleinberg_burst": {
     "scale_factor": 2.0,
@@ -22,9 +22,13 @@
     ]
   },
   "limits": {
-    "max_result_json_bytes": 18500,
-    "max_brief_bytes": 4500,
-    "max_overlay_bytes": 2500,
+    "max_result_json_bytes": 19800,
+    "hard_max_result_json_bytes": 20500,
+    "max_chunk_bytes": 5800,
+    "max_brief_bytes": 5800,
+    "max_synthesis_bytes": 10500,
+    "max_review_bytes": 10500,
+    "max_overlay_bytes": 10500,
     "max_quote_chars": 220,
     "max_tracked_concepts": 12,
     "max_claims": 28,

@@ -33,15 +33,7 @@
     "where", "whether", "which", "while", "who", "whom", "whose", "why", "will", "with",
     "within", "without", "work", "works", "would", "www", "year", "years", "yet", "your"
   ],
-  "default_aliases": {
-    "machine-learning": ["machine learning", "ml", "deep learning", "neural network"],
-    "crispr-screening": ["crispr", "cas9", "guide rna", "sgrna", "perturbation screen"],
-    "cell-persistence": ["persistence", "durability", "exhaustion", "memory t cell"],
-    "solid-electrolyte": ["sulfide electrolyte", "halide electrolyte", "solid-state", "sse"],
-    "ion-sieve-sorbent": ["lmo", "lto", "ion-sieve", "adsorption sorbent"],
-    "membrane-separation": ["electrodialysis", "nanofiltration", "membrane"],
-    "redox-intercalation": ["intercalation", "lifepo4", "electrochemical extraction"]
-  },
+  "default_aliases": {},
   "gap_markers": [
     "remains unclear", "unresolved", "future research", "open question",
     "not yet established", "limited evidence", "lack of", "inconclusive",

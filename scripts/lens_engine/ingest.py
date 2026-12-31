@@ -18,6 +18,27 @@ ONLINE_HINT_RE = re.compile(r"\b(online first|epub|ahead of print|early access|a
 BIB_ENTRY_RE = re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)(?=\n\s*@|\Z)", re.S)
 BIB_FIELD_RE = re.compile(r"(\w+)\s*=\s*(?:\{((?:[^{}]|\{[^{}]*\})*)\}|\"([^\"]*)\"|(\d{4}))", re.S)
 IGNORED_EXTS = {".pyc", ".pyo", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".zip", ".tar", ".gz"}
+WIN_PATH_RE = re.compile(r"[A-Za-z]:\\(?:[^\s\"'<>|,;{}\[\]]+\\?)*")
+
+
+def sanitize_path_text(text: str) -> str:
+    """Replace any Windows drive path with a neutral basename/input placeholder."""
+    if not text or (":\\" not in text and ":/" not in text):
+        return text
+    cleaned = WIN_PATH_RE.sub(lambda m: Path(m.group(0)).name or "input", text)
+    cleaned = re.sub(r"[A-Za-z]:/(?:[^\s\"'<>|,;{}\[\]]+/?)*", lambda m: Path(m.group(0)).name or "input", cleaned)
+    return cleaned
+
+
+def scrub_host_paths(obj: Any) -> Any:
+    """Recursively strip Windows host absolute paths from JSON-compatible objects."""
+    if isinstance(obj, str):
+        return sanitize_path_text(obj)
+    if isinstance(obj, list):
+        return [scrub_host_paths(x) for x in obj]
+    if isinstance(obj, dict):
+        return {str(k): scrub_host_paths(v) for k, v in obj.items()}
+    return obj
 
 
 @dataclass
@@ -292,6 +313,9 @@ def _apply_screening_and_dedup(
             cand.duplicate_of = dup_target
             cand.exclusion_reason = f"duplicate_of:{dup_target}"
         else:
+            if cand.pub_year is None:
+                cand.screening_status = "borderline_needs_review"
+                cand.exclusion_reason = "missing_publication_year_excluded_from_annual_series"
             kept.append(cand)
 
 
@@ -344,7 +368,7 @@ def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | N
             errors.append({"stage": "case_load", "file": str(case_path.name), "message": str(exc)})
         manifest.append({"file": case_path.name, "sha256_16": _sha16(case_path), "bytes": case_path.stat().st_size})
     elif root.exists():
-        errors.append({"stage": "case_load", "file": str(root), "message": "no case.json or input.json found"})
+        errors.append({"stage": "case_load", "file": "/input", "message": "no case.json or input.json found"})
 
     known_keys = {
         "case_id", "id", "topic", "research_question", "question", "title", "note", "notes",
@@ -406,8 +430,8 @@ def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | N
     return CorpusBundle(
         case_id=case_id,
         topic=topic,
-        case_path=str(case_path) if case_path else "",
-        input_dir=str(root),
+        case_path=case_label if case_path else "",
+        input_dir="/input",
         output_contract=output_contract,
         concept_rules={str(k): [str(a).lower() for a in v] for k, v in concept_rules.items() if isinstance(v, list)},
         periods_spec=periods_spec,
@@ -415,7 +439,7 @@ def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | N
         screening_protocol=protocol,
         items=items,
         manifest=manifest,
-        errors=errors,
+        errors=scrub_host_paths(errors),
         uninterpreted_keys=uninterpreted,
-        task_excerpt=task_excerpt,
+        task_excerpt=sanitize_path_text(task_excerpt),
     )

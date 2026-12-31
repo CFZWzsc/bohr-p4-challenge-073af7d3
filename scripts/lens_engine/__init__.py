@@ -1,5 +1,5 @@
-"""Clean-room deterministic engine for temporal research-frontier analysis."""
+"""Clean-room split-turn engine for temporal research-frontier analysis."""
 
-VERSION = "3.0.0"
+VERSION = "4.0.0"
 
 __all__ = ["VERSION"]
