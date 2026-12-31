@@ -343,7 +343,7 @@ def analyze_corpus(bundle: CorpusBundle, policy: dict[str, Any], lexicon: dict[s
     if not bundle.topic or len(kept) == 0:
         status = "insufficient_input"
     elif len(dated) < 2 or len(sorted_years) < 2:
-        status = "partial"
+        status = "completed_with_warnings"
     else:
         status = "success"
 

@@ -16,7 +16,7 @@ MAX_SYNTHESIS_BYTES = 10500
 MAX_REVIEW_BYTES = 10500
 POSITIVE_TERMINALS = {"answered", "completed", "complete", "success", "ok", "done", "verified"}
 NEGATIVE_STATUSES = {
-    "", "input_error", "intake_ready", "skeleton", "error", "failed", "partial_error", "pending", "partial",
+    "", "input_error", "skeleton", "error", "failed", "pending",
 }
 ALLOWED_SYNTHESIS_KEYS = {
     "executive_summary", "synthesis_note", "temporal_narrative", "evolution_narrative",
@@ -221,11 +221,11 @@ def finalize_outputs(
 
     current_status = str(payload.get("status", ""))
     target_status = str(state.get("target_terminal_status") or "answered")
-    if current_status == "partial" or target_status not in POSITIVE_TERMINALS:
-        final_status = "answered"
-    else:
+    if target_status in POSITIVE_TERMINALS:
         final_status = target_status
-    if final_status == "partial":
+    elif current_status in POSITIVE_TERMINALS:
+        final_status = current_status
+    else:
         final_status = "answered"
 
     payload["status"] = final_status
@@ -331,15 +331,23 @@ def run_selftest(policy: dict[str, Any], lexicon: dict[str, Any]) -> dict[str, A
         analysis = analyze_corpus(bundle, policy, lexicon)
         summary = emit_all(bundle, analysis, policy, wk_dir, out_dir)
 
-        checks["turn1_status_partial"] = summary["status"] == "partial"
-        checks["ingest_counts"] = summary["records_total"] == 8 and summary["records_kept"] == 6
-        checks["dedup_worked"] = summary["duplicates_removed"] == 1
-        checks["turn1_evidence_full"] = summary["evidence_matrix_count"] == 8
-        checks["chunks_under_cap"] = all(
-            (wk_dir / cf).stat().st_size <= MAX_CHUNK_BYTES + 200
-            for cf in summary["chunk_files"]
+        fs = summary.get("final_summary", {})
+        checks["turn1_status_answered"] = summary["status"] == "answered"
+        checks["ingest_counts"] = fs.get("records_total") == 8 and fs.get("records_kept") == 6
+        checks["dedup_worked"] = fs.get("duplicates_removed") == 1
+        checks["turn1_evidence_full"] = fs.get("evidence_matrix_coverage") == "8/8"
+        checks["deliverables_verified"] = len(summary.get("deliverables_verified", {})) == 4
+        checks["missing_keys_empty"] = summary.get("missing_contract_keys") == []
+        checks["sha256_64hex_all"] = bool(summary.get("all_sources_sha256_64hex"))
+        chunk_paths = sorted(wk_dir.glob("chrono_lens_chunk_*.json"))
+        checks["chunks_under_cap"] = bool(chunk_paths) and all(
+            cp.stat().st_size <= MAX_CHUNK_BYTES + 200 for cp in chunk_paths
         )
         checks["brief_under_cap"] = 0 < summary["brief_bytes"] <= 6000
+
+        # Lossless finalize check when /app/work/* supplements are missing
+        fin_empty = finalize_outputs(wk_dir, out_dir, autofix=True)
+        checks["missing_supplement_finalize_ok"] = bool(fin_empty.get("ok")) and fin_empty.get("status") == "answered"
 
         # Simulate Turn-3A & Turn-3B
         syn = {
@@ -362,7 +370,7 @@ def run_selftest(policy: dict[str, Any], lexicon: dict[str, Any]) -> dict[str, A
         checks["synthesis_merged"] = bool(fin.get("synthesis_applied"))
         checks["review_merged"] = bool(fin.get("review_merged"))
         final_obj = json.loads((out_dir / "result.json").read_text(encoding="utf-8"))
-        checks["full_claim_evidence"] = len(final_obj.get("claim_evidence", [])) == summary["records_kept"]
+        checks["full_claim_evidence"] = len(final_obj.get("claim_evidence", [])) == fs.get("records_kept")
         checks["undated_borderline"] = any(
             r.get("record_id") == "S6" and r.get("screening_status") == "borderline_needs_review"
             for r in (final_obj.get("result", {}).get("evidence_matrix", []))

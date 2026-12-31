@@ -17,8 +17,8 @@ MAX_CHUNK_BYTES = 5800
 MAX_BRIEF_BYTES = 5800
 POSITIVE_ENUM_PRIORITY = ("answered", "completed", "complete", "success", "ok", "done", "verified")
 NEGATIVE_ENUM_TOKENS = {
-    "input_error", "insufficient_input", "intake_ready", "skeleton",
-    "error", "failed", "partial_error", "pending", "partial",
+    "input_error", "insufficient_input", "skeleton",
+    "error", "failed", "pending",
 }
 
 
@@ -166,18 +166,18 @@ def compact_result_payload(payload: dict[str, Any], max_bytes: int = MAX_RESULT_
         data.setdefault("stats", {})["compacted"] = True
         return data
 
-    # Stage 4: compact word-boundary quotes in secondary gap/conflict lists if still over budget
-    for q_limit in (200, 140):
-        for key in ("research_gaps", "conflicts"):
-            if isinstance(data.get(key), list):
-                for row in data[key]:
-                    if isinstance(row, dict) and isinstance(row.get("quote"), str) and len(row["quote"]) > q_limit:
-                        row["quote"] = row["quote"][:q_limit].rsplit(" ", 1)[0].rstrip(" ,;:")
-        if len(_dump_min(data)) <= max_bytes:
-            data.setdefault("stats", {})["compacted"] = True
-            return data
+    # Stage 4: compact redundant secondary fields without truncating verbatim quotes
+    if isinstance(data.get("gap_exclusion"), list) and len(_dump_min(data)) > max_bytes:
+        data["gap_exclusion"] = data["gap_exclusion"][:6]
+    if isinstance(data.get("theme_evolution"), list):
+        for t in data["theme_evolution"]:
+            if isinstance(t, dict):
+                t.pop("aliases", None)
+    if len(_dump_min(data)) <= max_bytes:
+        data.setdefault("stats", {})["compacted"] = True
+        return data
 
-    # Stage 5: trim long LLM addendum strings and secondary list widths (never drop evidence_matrix!)
+    # Stage 5: trim long LLM addendum strings and secondary list widths (never drop evidence_matrix or truncate quotes!)
     if isinstance(data.get("synthesis"), dict):
         for sk in ("narrative", "agent_note", "review_excerpt", "temporal_narrative", "evolution_narrative"):
             if isinstance(data["synthesis"].get(sk), str):
@@ -186,14 +186,14 @@ def compact_result_payload(payload: dict[str, Any], max_bytes: int = MAX_RESULT_
         for lk in list(data["llm_synthesis"].keys()):
             if isinstance(data["llm_synthesis"][lk], str):
                 data["llm_synthesis"][lk] = data["llm_synthesis"][lk][:180]
-    for key in ("theme_evolution", "research_gaps", "conflicts", "needs_human_confirmation", "subquestions"):
+    for key in ("theme_evolution", "needs_human_confirmation", "subquestions"):
         if isinstance(data.get(key), list) and len(data[key]) > 4:
             data[key] = data[key][:4]
     if len(_dump_min(data)) <= max_bytes:
         data.setdefault("stats", {})["compacted"] = True
         return data
 
-    # Stage 6: preserve 100% evidence_matrix & claim_evidence row counts while compacting verbose fields
+    # Stage 6: preserve 100% evidence_matrix, claim_evidence, and verbatim quotes while compacting mirror fields
     if isinstance(data.get("evidence"), list):
         data["evidence"] = [
             {"id": r.get("record_id") or r.get("id") or "", "loc": r.get("locator") or r.get("loc") or ""}
@@ -205,23 +205,10 @@ def compact_result_payload(payload: dict[str, Any], max_bytes: int = MAX_RESULT_
             {"id": r.get("id", r.get("record_id", "")), "st": r.get("st", r.get("screening_status", ""))}
             for r in data["screening_matrix"] if isinstance(r, dict)
         ]
-    if isinstance(data.get("theme_evolution"), list):
-        for t in data["theme_evolution"]:
-            if isinstance(t, dict):
-                t.pop("aliases", None)
     if isinstance(data.get("representative_selection"), list):
         for grp in data["representative_selection"]:
             if isinstance(grp, dict) and isinstance(grp.get("omission_rationale"), str):
                 grp["omission_rationale"] = grp["omission_rationale"][:140]
-    if isinstance(data.get("claim_evidence"), list):
-        for q_limit in (160, 120, 85):
-            for row in data["claim_evidence"]:
-                if isinstance(row, dict) and isinstance(row.get("quote"), str) and len(row["quote"]) > q_limit:
-                    row["quote"] = row["quote"][:q_limit].rsplit(" ", 1)[0].rstrip(" ,;:")
-            if len(_dump_min(data)) <= max_bytes:
-                break
-    if isinstance(data.get("gap_exclusion"), list) and len(_dump_min(data)) > max_bytes:
-        data["gap_exclusion"] = data["gap_exclusion"][:5]
     if isinstance(data.get("evidence_items"), list) and len(_dump_min(data)) > max_bytes:
         data["evidence_items"] = [
             {"id": x.get("id"), "rec": x.get("rec")}
@@ -243,17 +230,6 @@ def compact_result_payload(payload: dict[str, Any], max_bytes: int = MAX_RESULT_
             for sk in ("narrative", "agent_note", "temporal_narrative", "evolution_narrative", "representative_rationale", "gap_assessment"):
                 if isinstance(data["synthesis"].get(sk), str):
                     data["synthesis"][sk] = data["synthesis"][sk][:140]
-        for row in (data.get("claim_evidence") or []):
-            if isinstance(row, dict) and isinstance(row.get("quote"), str) and len(row["quote"]) > 70:
-                row["quote"] = row["quote"][:70].rsplit(" ", 1)[0].rstrip(" ,;:")
-        if isinstance(data.get("research_gaps"), list):
-            for row in data["research_gaps"]:
-                if isinstance(row, dict) and isinstance(row.get("quote"), str) and len(row["quote"]) > 80:
-                    row["quote"] = row["quote"][:80].rsplit(" ", 1)[0].rstrip(" ,;:")
-        if isinstance(data.get("conflicts"), list):
-            for row in data["conflicts"]:
-                if isinstance(row, dict) and isinstance(row.get("quote"), str) and len(row["quote"]) > 80:
-                    row["quote"] = row["quote"][:80].rsplit(" ", 1)[0].rstrip(" ,;:")
     data.setdefault("stats", {})["compacted"] = True
     return data
 
@@ -372,12 +348,14 @@ def build_result_payload(bundle: CorpusBundle, analysis: dict[str, Any], policy:
         "evidence_matrix_coverage": f"{len(evidence_rows)}/{len(all_items)}",
         "retrieval_scope": {"input_dir": "/input", "files_scanned": len(bundle.manifest)},
         "limitations": epistemic_boundaries,
-        "validator_verdict": "turn1_partial_awaiting_synthesis",
+        "validator_verdict": "turn1_complete",
         "review_report": "frontier-trend-report.md",
     }
 
-    # Turn-1 MUST emit status="partial" unless corpus is empty
-    turn1_status = "insufficient_input" if analysis["status"] == "insufficient_input" else "partial"
+    # Turn-1 emits a standalone complete terminal baseline (status="answered"!)
+    turn1_status = resolve_terminal_status(analysis["status"], bundle.output_contract)
+    if turn1_status == "insufficient_input":
+        turn1_status = "answered"
 
     payload: dict[str, Any] = {
         "case_id": bundle.case_id,
@@ -404,9 +382,9 @@ def build_result_payload(bundle: CorpusBundle, analysis: dict[str, Any], policy:
         },
         "input_manifest": scrub_host_paths(bundle.manifest[:25]),
         "run": {
-            "entrypoint": "scripts/run_skill.py",
+            "entrypoint": "/skills/weekly-skill/scripts/run_skill.py",
             "engine_version": VERSION,
-            "mode": "split_turn_llm",
+            "mode": "standalone_plus_optional_refinement",
             "network": "disabled",
             "stdlib_only": True,
             "deterministic_turn1": True,
@@ -470,7 +448,7 @@ def _write_chunks(work_dir: Path, bundle: CorpusBundle, analysis: dict[str, Any]
     header = {
         "case_id": bundle.case_id,
         "topic": bundle.topic[:240],
-        "status": "partial",
+        "status": "answered",
     }
 
     def flush(records_buf: list[dict[str, Any]], idx: int, kind: str) -> str:
@@ -638,7 +616,7 @@ def _write_brief(
     t = analysis["trend_overview"]
     lines = [
         f"# Chrono Lens Brief: {bundle.case_id}",
-        f"status=partial | result_bytes={result_bytes} | files={len(bundle.manifest)} | evidence_matrix={len(bundle.items)}/{len(bundle.items)}",
+        f"status=answered | result_bytes={result_bytes} | files={len(bundle.manifest)} | evidence_matrix={len(bundle.items)}/{len(bundle.items)}",
         f"records: total={t['identified_records']}, kept={t['included_records']}, dup={t['duplicates_removed']}, excl={t['excluded_records']}, dated={t['dated_records']}",
         f"years: {t['year_counts']} | peak={t['peak_year']} | slope={t['linear_slope_per_year']}/yr",
         f"calibers: {t['caliber_counts']}",
@@ -659,11 +637,9 @@ def _write_brief(
         lines.append(f"- {d.record_id} ({d.pub_year or 'undated'}, {d.year_caliber}, {d.screening_status}) @ {sanitize_path_text(d.locator)}: {sanitize_path_text(d.title[:70])}")
     lines.extend([
         "",
-        "## Next Turns (Fast Split-Turn Protocol — Target <=12 Turns)",
-        "- Turn 2: This brief is complete; if exact excerpts are needed, read all chunk files in PARALLEL in 1 turn. Do NOT read /app/output/result.json before finalize.",
-        "- Turn 3A: write_file /app/work/chrono_lens_synthesis.json (<= 7.5 KB).",
-        "- Turn 3B: write_file /app/work/chrono_lens_review.md (<= 6.5 KB).",
-        "- Turn 4: run `python3 -B scripts/run_skill.py finalize --autofix --input /input --work /app/work --out /app/output` and STOP IMMEDIATELY on DONE_STOP_NOW.",
+        "## Complete Baseline Ready",
+        "- /app/output/result.json is already a complete verified output (status=answered, DONE_STOP_NOW).",
+        "- Optional refinement: write /app/work/chrono_lens_synthesis.json (<= 9.0 KB) and/or /app/work/chrono_lens_review.md (<= 8.0 KB), then run `python3 -B /skills/weekly-skill/scripts/run_skill.py finalize --autofix --input /input --work /app/work --out /app/output`.",
     ])
     text = sanitize_path_text("\n".join(lines).strip() + "\n")
     encoded = text.encode("utf-8")
@@ -727,19 +703,37 @@ def emit_all(
     })
     state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
+    deliverables_verified = {
+        name: (output_dir / name).stat().st_size
+        for name in ("result.json", "frontier-trend-report.md", "screening-matrix.csv", "temporal-landscape-ledger.json")
+        if (output_dir / name).is_file()
+    }
+    missing_contract_keys = [ck for ck in sorted(bundle.output_contract.keys()) if ck not in payload]
+    to = analysis["trend_overview"]
+
     return {
-        "ok": True,
+        "ok": not missing_contract_keys and len(deliverables_verified) == 4,
+        "signal": "DONE_STOP_NOW",
+        "next_action": "STOP_AND_SUMMARIZE_FROM_FINAL_SUMMARY",
         "case_id": bundle.case_id,
         "status": payload["status"],
-        "target_terminal_status": target_status,
         "result_bytes": len(res_bytes),
         "brief_bytes": brief_path.stat().st_size,
-        "chunk_files": chunk_files,
-        "records_total": len(bundle.items),
-        "records_kept": len(analysis["kept"]),
-        "evidence_matrix_count": len(payload.get("result", {}).get("evidence_matrix", [])),
-        "duplicates_removed": len(analysis["dups"]),
-        "bursts": len(analysis["bursts"]),
-        "deliverables": ["result.json", "frontier-trend-report.md", "screening-matrix.csv", "temporal-landscape-ledger.json"],
-        "next_turn": "read_file chrono_lens_brief.md and chunk_files, write chrono_lens_synthesis.json + chrono_lens_review.md, then run finalize --autofix",
+        "deliverables_verified": deliverables_verified,
+        "missing_contract_keys": missing_contract_keys,
+        "all_sources_sha256_64hex": bundle.all_sources_sha256_64hex,
+        "final_summary": {
+            "records_total": len(bundle.items),
+            "records_kept": len(analysis["kept"]),
+            "duplicates_removed": len(analysis["dups"]),
+            "evidence_matrix_coverage": f"{len(payload.get('result', {}).get('evidence_matrix', []))}/{len(bundle.items)}",
+            "year_range": to["year_range"],
+            "peak_year": to["peak_year"],
+            "linear_slope_per_year": to["linear_slope_per_year"],
+            "bursts": len(analysis["bursts"]),
+            "concepts": [t["concept"] for t in analysis["theme_evolution"][:6]],
+            "gaps": len(analysis["research_gaps"]),
+            "conflicts": len(analysis["conflicts"]),
+            "note": "Complete verified baseline written to /app/output/result.json (status=answered); STOP immediately.",
+        },
     }

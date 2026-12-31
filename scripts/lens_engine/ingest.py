@@ -78,17 +78,22 @@ class CorpusBundle:
     errors: list[dict[str, str]]
     uninterpreted_keys: list[str]
     task_excerpt: str = ""
+    all_sources_sha256_64hex: bool = False
 
 
-def _sha16(path: Path) -> str:
+def _sha64(path: Path) -> str:
     h = hashlib.sha256()
     try:
         with path.open("rb") as fh:
             for chunk in iter(lambda: fh.read(65536), b""):
                 h.update(chunk)
-        return h.hexdigest()[:16]
+        return h.hexdigest()
     except OSError:
         return ""
+
+
+def _sha16(path: Path) -> str:
+    return _sha64(path)[:16]
 
 
 def _clean_text(raw: Any) -> str:
@@ -355,6 +360,7 @@ def _ingest_source_file(path: Path, rel: str, start_idx: int, errors: list[dict[
 def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | None = None) -> CorpusBundle:
     errors: list[dict[str, str]] = []
     manifest: list[dict[str, Any]] = []
+    source_hashes64: list[str] = []
     root = explicit_case.parent if (explicit_case and explicit_case.is_file() and not input_dir.is_dir()) else input_dir
     case_path = _locate_case_file(root, explicit_case)
     raw_case: dict[str, Any] = {}
@@ -366,7 +372,9 @@ def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | N
                 raw_case = {}
         except (OSError, json.JSONDecodeError) as exc:
             errors.append({"stage": "case_load", "file": str(case_path.name), "message": str(exc)})
-        manifest.append({"file": case_path.name, "sha256_16": _sha16(case_path), "bytes": case_path.stat().st_size})
+        h64 = _sha64(case_path)
+        source_hashes64.append(h64)
+        manifest.append({"file": case_path.name, "sha256_16": h64[:16], "bytes": case_path.stat().st_size})
     elif root.exists():
         errors.append({"stage": "case_load", "file": "/input", "message": "no case.json or input.json found"})
 
@@ -410,7 +418,9 @@ def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | N
             if not topic:
                 first_line = task_excerpt.splitlines()[0].lstrip("#").strip() if task_excerpt else ""
                 topic = first_line[:220]
-            manifest.append({"file": "task.md", "sha256_16": _sha16(task_md), "bytes": task_md.stat().st_size})
+            h64_t = _sha64(task_md)
+            source_hashes64.append(h64_t)
+            manifest.append({"file": "task.md", "sha256_16": h64_t[:16], "bytes": task_md.stat().st_size})
         source_dirs = [d for d in (root / "sources", root / "materials", root / "papers") if d.is_dir()]
         scanned = 0
         for sdir in source_dirs:
@@ -419,7 +429,9 @@ def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | N
                     continue
                 scanned += 1
                 rel = fpath.relative_to(root).as_posix()
-                manifest.append({"file": rel, "sha256_16": _sha16(fpath), "bytes": fpath.stat().st_size})
+                h64_f = _sha64(fpath)
+                source_hashes64.append(h64_f)
+                manifest.append({"file": rel, "sha256_16": h64_f[:16], "bytes": fpath.stat().st_size})
                 items.extend(_ingest_source_file(fpath, rel, len(items), errors))
 
     dedup_cfg = policy.get("deduplication", {})
@@ -442,4 +454,5 @@ def load_corpus(input_dir: Path, policy: dict[str, Any], explicit_case: Path | N
         errors=scrub_host_paths(errors),
         uninterpreted_keys=uninterpreted,
         task_excerpt=sanitize_path_text(task_excerpt),
+        all_sources_sha256_64hex=bool(source_hashes64) and all(bool(re.fullmatch(r"[0-9a-f]{64}", h)) for h in source_hashes64),
     )
